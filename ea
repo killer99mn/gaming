@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>اجرشکن ساده</title>
+  <style>
+    :root { --bg:#0e0f1a; --panel:#14162b; --accent:#21d4fd; --accent2:#b721ff; --text:#e9eaff; }
+    *{box-sizing:border-box}
+    body{
+      margin:0; min-height:100vh; display:grid; place-items:center;
+      background: radial-gradient(1000px 500px at 50% -10%, #16183a, var(--bg));
+      color:var(--text); font-family:Vazirmatn,Segoe UI,sans-serif;
+    }
+    .wrap {
+      width: 95%; max-width: 800px; padding: 18px;
+      background: #0f1125cc; border: 1px solid #23244a; border-radius: 16px;
+      box-shadow: 0 20px 60px #0006;
+    }
+    .header {
+      display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;
+    }
+    .title {
+      margin:0; font-weight:800; font-size:1.15rem;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip:text; background-clip:text; color:transparent;
+    }
+    .info { display:flex; gap:14px; font-weight:700; }
+    .panel {
+      background: var(--panel); border:1px solid #23244a; border-radius:12px; padding:8px 12px;
+    }
+    canvas { display:block; width:100%; height:auto; border-radius:12px; background:#0b0d1b; }
+    .controls { display:flex; gap:8px; margin-top:10px; }
+    button {
+      all:unset; cursor:pointer; padding:10px 14px; border-radius:10px; font-weight:700;
+      background:#1a1c3b; border:1px solid #2c2f68; color:#cfd3ff;
+    }
+    button:hover { background:#232650; }
+    .tip { margin-top:8px; color:#b9beff; font-size:.9rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1 class="title">اجرشکن ساده</h1>
+      <div class="info">
+        <div class="panel">امتیاز: <span id="score">0</span></div>
+        <div class="panel">جان: <span id="lives">3</span></div>
+        <div class="panel">مرحله: <span id="level">1</span></div>
+      </div>
+    </div>
+
+    <canvas id="game" width="720" height="480"></canvas>
+
+    <div class="controls">
+      <button id="startBtn">شروع/ادامه</button>
+      <button id="pauseBtn">توقف</button>
+      <button id="resetBtn">ریست</button>
+    </div>
+    <p class="tip">کنترل دسته: کلیدهای چپ و راست کیبورد. با برداشتن همه‌ی آجرها به مرحله بعد می‌روی.</p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    // UI
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const levelEl = document.getElementById('level');
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    // Game state
+    let running = false;
+    let score = 0;
+    let lives = 3;
+    let level = 1;
+
+    // Paddle
+    const paddle = {
+      w: 110, h: 14,
+      x: (canvas.width - 110) / 2,
+      y: canvas.height - 30,
+      speed: 7,
+      moveLeft: false,
+      moveRight: false,
+      color: '#21d4fd'
+    };
+
+    // Ball
+    const ball = {
+      r: 8,
+      x: canvas.width / 2,
+      y: canvas.height - 50,
+      vx: 4, vy: -4,
+      color: '#b721ff'
+    };
+
+    // Bricks
+    const layout = () => {
+      const rows = Math.min(3 + level, 8);
+      const cols = 8;
+      const padding = 10;
+      const offsetTop = 60;
+      const offsetLeft = 20;
+      const bw = Math.floor((canvas.width - offsetLeft * 2 - padding * (cols - 1)) / cols);
+      const bh = 24;
+      const bricks = [];
+      for (let r = 0; r < rows; r++) {
+        bricks[r] = [];
+        for (let c = 0; c < cols; c++) {
+          bricks[r][c] = {
+            x: offsetLeft + c * (bw + padding),
+            y: offsetTop + r * (bh + padding),
+            w: bw, h: bh,
+            alive: true,
+            hp: r < 2 ? 1 : 2, // آجرهای بالایی ضعیف‌تر
+            color: ['#2c2f68','#3a3e80','#474c97','#5962ad'][Math.min(r,3)]
+          };
+        }
+      }
+      return bricks;
+    };
+    let bricks = layout();
+
+    // Input
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') paddle.moveLeft = true;
+      if (e.key === 'ArrowRight') paddle.moveRight = true;
+      if (e.key === ' ') running = true; // Space to start
+    });
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowLeft') paddle.moveLeft = false;
+      if (e.key === 'ArrowRight') paddle.moveRight = false;
+    });
+
+    // Buttons
+    startBtn.onclick = () => { running = true; };
+    pauseBtn.onclick = () => { running = false; };
+    resetBtn.onclick = () => resetGame();
+
+    // Draw helpers
+    function roundRect(x, y, w, h, r, color) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function drawPaddle() {
+      roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 8, paddle.color);
+    }
+
+    function drawBall() {
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+      const grad = ctx.createRadialGradient(ball.x - 3, ball.y - 3, 2, ball.x, ball.y, ball.r);
+      grad.addColorStop(0, '#ffdefa');
+      grad.addColorStop(1, ball.color);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    function drawBricks() {
+      for (let r = 0; r < bricks.length; r++) {
+        for (let c = 0; c < bricks[r].length; c++) {
+          const b = bricks[r][c];
+          if (!b.alive) continue;
+          roundRect(b.x, b.y, b.w, b.h, 6, b.color);
+        }
+      }
+    }
+
+    function drawHUD() {
+      scoreEl.textContent = score;
+      livesEl.textContent = lives;
+      levelEl.textContent = level;
+    }
+
+    // Update
+    function update() {
+      if (!running) return;
+
+      // Paddle movement
+      if (paddle.moveLeft) paddle.x -= paddle.speed;
+      if (paddle.moveRight) paddle.x += paddle.speed;
+      paddle.x = Math.max(8, Math.min(canvas.width - paddle.w - 8, paddle.x));
+
+      // Ball movement
+      ball.x += ball.vx;
+      ball.y += ball.vy;
+
+      // Wall collision
+      if (ball.x + ball.r > canvas.width || ball.x - ball.r < 0) ball.vx *= -1;
+      if (ball.y - ball.r < 0) ball.vy *= -1;
+
+      // Paddle collision
+      if (ball.y + ball.r >= paddle.y &&
+          ball.x >= paddle.x && ball.x <= paddle.x + paddle.w &&
+          ball.y < paddle.y + paddle.h) {
+        // تغییر زاویه بر اساس محل برخورد
+        const hitPos = (ball.x - paddle.x) / paddle.w - 0.5; // -0.5 .. 0.5
+        ball.vy = -Math.abs(ball.vy);
+        ball.vx = 6 * hitPos;
+        // کمی افزایش سرعت با هر برخورد
+        ball.vx *= 1.03; ball.vy *= 1.03;
+      }
+
+      // Bottom - lose life
+      if (ball.y - ball.r > canvas.height) {
+        lives--;
+        running = false;
+        if (lives <= 0) {
+          gameOver();
+        } else {
+          resetBall();
+        }
+      }
+
+      // Brick collision
+      for (let r = 0; r < bricks.length; r++) {
+        for (let c = 0; c < bricks[r].length; c++) {
+          const b = bricks[r][c];
+          if (!b.alive) continue;
+          if (ball.x > b.x && ball.x < b.x + b.w &&
+              ball.y > b.y && ball.y < b.y + b.h) {
+            // برخورد: برگرداندن محور غالب
+            const overlapX = Math.min(ball.x - b.x, b.x + b.w - ball.x);
+            const overlapY = Math.min(ball.y - b.y, b.y + b.h - ball.y);
+            if (overlapX < overlapY) ball.vx *= -1; else ball.vy *= -1;
+
+            b.hp--;
+            if (b.hp <= 0) { b.alive = false; score += 10; }
+            else { score += 5; b.color = '#6a70c8'; }
+          }
+        }
+      }
+
+      // Next level if all cleared
+      if (bricks.every(row => row.every(b => !b.alive))) {
+        level++;
+        running = false;
+        nextLevel();
+      }
+    }
+
+    // Reset functions
+    function resetBall() {
+      ball.x = canvas.width / 2;
+      ball.y = canvas.height - 50;
+      ball.vx = 4 + (level - 1) * 0.5;
+      ball.vy = -4 - (level - 1) * 0.5;
+    }
+
+    function nextLevel() {
+      bricks = layout();
+      resetBall();
+    }
+
+    function gameOver() {
+      lives = 3; score = 0; level = 1;
+      bricks = layout();
+      resetBall();
+    }
+
+    function resetGame() {
+      score = 0; lives = 3; level = 1;
+      bricks = layout();
+      resetBall();
+      running = false;
+    }
+
+    // Render loop
+    function loop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Background glow
+      const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      g.addColorStop(0, '#0b0d1b');
+      g.addColorStop(1, '#12152d');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawBricks();
+      drawPaddle();
+      drawBall();
+      drawHUD();
+      update();
+
+      requestAnimationFrame(loop);
+    }
+    resetBall();
+    loop();
+
+    // Resize for device pixel ratio clarity (optional)
+    function fitCanvas() {
+      const ratio = window.devicePixelRatio || 1;
+      canvas.width = 720 * ratio;
+      canvas.height = 480 * ratio;
+      canvas.style.width = '720px';
+      canvas.style.height = '480px';
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+    fitCanvas();
+    window.addEventListener('resize', fitCanvas);
+  </script>
+</body>
+</html>
